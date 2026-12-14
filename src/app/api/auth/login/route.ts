@@ -17,8 +17,9 @@ export async function POST(req: Request) {
     }
 
     const role = data.user.app_metadata?.role as "admin" | "student" | undefined;
+    const allowed = portal === "admin" ? role === "admin" : role === "student" || role === "admin";
 
-    if (role !== portal) {
+    if (!allowed) {
       await supabase.auth.signOut();
       throw new ApiError(403, "WRONG_PORTAL", "This account cannot sign in here");
     }
@@ -36,7 +37,8 @@ export async function POST(req: Request) {
       }
     }
 
-    return NextResponse.json({ role, redirectTo: role === "admin" ? "/admin" : "/exam" });
+    const redirectTo = portal === "admin" ? "/admin" : role === "admin" ? "/test" : "/exam";
+    return NextResponse.json({ role, redirectTo });
   } catch (err) {
     return handleError(err);
   }

@@ -26,6 +26,7 @@ export async function middleware(req: NextRequest) {
 
   const isAdminArea = path.startsWith("/admin") && path !== "/admin/login";
   const isExamArea = path.startsWith("/exam");
+  const isTestArea = path.startsWith("/test");
 
   if (isAdminArea && role !== "admin") {
     return NextResponse.redirect(new URL("/admin/login", req.url));
@@ -33,8 +34,11 @@ export async function middleware(req: NextRequest) {
   if (isExamArea && role !== "student") {
     return NextResponse.redirect(new URL("/login", req.url));
   }
+  if (isTestArea && role !== "admin") {
+    return NextResponse.redirect(new URL("/login", req.url));
+  }
   return res;
 }
 
 // Role is ALSO enforced in layouts and API routes; middleware is not the only boundary.
-export const config = { matcher: ["/admin/:path*", "/exam/:path*"] };
+export const config = { matcher: ["/admin/:path*", "/exam/:path*", "/test/:path*"] };

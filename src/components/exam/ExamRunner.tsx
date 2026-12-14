@@ -6,7 +6,7 @@ import { Maximize2, ShieldAlert } from "lucide-react";
 import { useExamStore } from "@/hooks/useExamStore";
 import { useExamSecurity } from "@/hooks/useExamSecurity";
 import { useExamTimer } from "@/hooks/useExamTimer";
-import { markSubmitted, type ExamBlob } from "@/lib/exam-storage";
+import { clearTestStorage, markSubmitted, type ExamBlob } from "@/lib/exam-storage";
 import { buildPayload, postSubmission } from "@/lib/submit-exam";
 import { Button } from "@/components/ui/button";
 import ExamHeader from "./ExamHeader";
@@ -16,7 +16,7 @@ import SubmitDialog from "./SubmitDialog";
 
 const RETRY_DELAYS = [2000, 4000, 8000];
 
-export default function ExamRunner({ initial }: { initial: ExamBlob }) {
+export default function ExamRunner({ initial, isTest = false }: { initial: ExamBlob; isTest?: boolean }) {
   const router = useRouter();
   const store = useExamStore(initial);
   const { blob } = store;
@@ -53,9 +53,18 @@ export default function ExamRunner({ initial }: { initial: ExamBlob }) {
   };
 
   // Send (and retry) the pending submission. Same payload and submissionId every time.
+  // In admin test mode, clear local test state only and never write to the database.
   useEffect(() => {
     if (!pending || running.current) return;
     running.current = true;
+    if (isTest) {
+      clearTestStorage(blob.attemptId);
+      if (typeof document !== "undefined" && document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {});
+      }
+      router.replace("/test/submitted");
+      return;
+    }
     (async () => {
       for (let i = 0; ; i++) {
         setState("sending");
@@ -73,10 +82,10 @@ export default function ExamRunner({ initial }: { initial: ExamBlob }) {
         await new Promise<void>((res) => { wake.current = res; setTimeout(res, RETRY_DELAYS[i] ?? 15000); });
       }
     })();
-  }, [pending, blob.attemptId, router]);
+  }, [pending, blob.attemptId, isTest, router]);
 
-  // Auto-submit at timeout (also covers loading an already-expired attempt).
-  useEffect(() => { if (expired) submit("auto"); /* eslint-disable-next-line */ }, [expired]);
+  // Auto-submit at timeout (also covers loading an already-expired attempt). Disabled in test mode.
+  useEffect(() => { if (!isTest && expired) submit("auto"); /* eslint-disable-next-line */ }, [expired, isTest]);
 
   useEffect(() => {
     const guard = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ""; };
@@ -90,7 +99,7 @@ export default function ExamRunner({ initial }: { initial: ExamBlob }) {
   return (
     <div className="fixed inset-0 z-20 flex select-none flex-col bg-card print:hidden">
       <ExamHeader driveName={blob.driveName} studentName={blob.studentName} remainingMs={remainingMs}
-        disabled={!!pending} onSubmit={() => setConfirming(true)} onMenu={() => setDrawer(true)} />
+        disabled={!!pending} isTest={isTest} onSubmit={() => setConfirming(true)} onMenu={() => setDrawer(true)} />
       {!store.storageOk && (
         <p className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-xs font-medium text-amber-900">
           Browser storage is unavailable. Your answers are kept in memory only: do not refresh or close this tab.
@@ -111,7 +120,7 @@ export default function ExamRunner({ initial }: { initial: ExamBlob }) {
       <div className="flex min-h-0 flex-1">
         <Sidebar blob={blob} open={drawer} onClose={() => setDrawer(false)} onGoto={store.goto}
           onToggleLegend={store.toggleLegend} />
-        <main className="flex-1 overflow-y-auto px-4 py-6 md:px-10 md:py-10">
+        <main className="min-w-0 flex-1 overflow-y-auto px-4 py-6 md:px-10 md:py-10">
           {question ? (
             <QuestionPanel question={question} number={number} total={questions.length} selected={blob.answers[question.id]}
               hasPrev={number > 1} hasNext={number < questions.length}

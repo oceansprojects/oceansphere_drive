@@ -15,11 +15,14 @@ export type ExamBlob = {
   currentQuestionId: string;
   legendOpen: boolean; logs: ClientLog[];
   pendingSubmission: null | { submissionId: string; payload: SubmitPayload };
+  isTest?: boolean;
 };
 
 type Active = { attemptId: string; studentId: string };
 const ACTIVE = "exam_active";
+const TEST_ACTIVE = "test_active";
 const blobKey = (id: string) => `exam_attempt_${id}`;
+const testBlobKey = (id: string) => `test_attempt_${id}`;
 const doneKey = (id: string) => `exam_submitted_${id}`;
 
 // In-memory fallback so the exam keeps working when localStorage is unavailable.
@@ -38,21 +41,30 @@ function remove(key: string) {
 }
 const parse = <T,>(raw: string | null): T | null => { try { return raw ? (JSON.parse(raw) as T) : null; } catch { return null; } };
 
-export const loadActive = () => parse<Active>(read(ACTIVE));
+export const loadActive = (isTest = false) => parse<Active>(read(isTest ? TEST_ACTIVE : ACTIVE));
 export const isSubmitted = (id: string) => read(doneKey(id)) !== null;
-export const saveActive = (a: Active) => write(ACTIVE, JSON.stringify(a));
+export const saveActive = (a: Active, isTest = false) => write(isTest ? TEST_ACTIVE : ACTIVE, JSON.stringify(a));
 /** Returns false when persistent storage failed (state is still kept in memory). */
-export const saveBlob = (b: ExamBlob) => write(blobKey(b.attemptId), JSON.stringify(b));
+export const saveBlob = (b: ExamBlob) => write(b.isTest ? testBlobKey(b.attemptId) : blobKey(b.attemptId), JSON.stringify(b));
 
 /** Ignores and discards stale blobs from older schema versions. */
-export function loadBlob(id: string): ExamBlob | null {
-  const b = parse<Partial<ExamBlob>>(read(blobKey(id)));
+export function loadBlob(id: string, isTest = false): ExamBlob | null {
+  const key = isTest ? testBlobKey(id) : blobKey(id);
+  const b = parse<Partial<ExamBlob>>(read(key));
   if (!b) return null;
   if (b.v !== EXAM_BLOB_VERSION || !b.domainId || !b.exam || !Array.isArray(b.exam.questions)) {
-    remove(blobKey(id));
+    remove(key);
     return null;
   }
   return b as ExamBlob;
+}
+
+/** Clears test-mode local storage without recording a submission marker so retakes are unlimited. */
+export function clearTestStorage(id?: string) {
+  if (id) remove(testBlobKey(id));
+  const active = loadActive(true);
+  if (active?.attemptId) remove(testBlobKey(active.attemptId));
+  remove(TEST_ACTIVE);
 }
 
 /** Only call after the server confirmed the submission. */

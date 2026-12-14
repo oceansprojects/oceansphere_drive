@@ -5,3 +5,6 @@ node_modules
 *.tsbuildinfo
 next-env.d.ts
 /docs
+/initial-data
+/initial-data/*.csv
+/initial_data

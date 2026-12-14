@@ -3,6 +3,7 @@ import type { ExamQuestion } from "@/lib/exam-cache";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { OptionText, QuestionBody } from "./QuestionText";
 
 type Props = {
   question: ExamQuestion; number: number; total: number; selected?: string;
@@ -12,7 +13,7 @@ type Props = {
 
 export default function QuestionPanel({ question, number, total, selected, hasPrev, hasNext, onSelect, onClear, onPrev, onNext }: Props) {
   return (
-    <div className="mx-auto w-full max-w-3xl">
+    <div className="mx-auto w-full max-w-3xl min-w-0">
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-medium text-muted-foreground tabular-nums">
           Question {number} of {total}
@@ -22,9 +23,7 @@ export default function QuestionPanel({ question, number, total, selected, hasPr
         </Badge>
       </div>
 
-      <p className="whitespace-pre-wrap text-base font-medium leading-relaxed text-foreground sm:text-lg">
-        {question.text}
-      </p>
+      <QuestionBody text={question.text} />
 
       <div className="mt-6 space-y-3">
         {question.options.map((o) => {
@@ -33,7 +32,7 @@ export default function QuestionPanel({ question, number, total, selected, hasPr
             <label
               key={o.id}
               className={cn(
-                "flex cursor-pointer items-start gap-3.5 rounded-xl border p-4 text-sm transition-colors",
+                "flex min-w-0 cursor-pointer items-start gap-3.5 rounded-xl border p-4 text-sm transition-colors",
                 isSelected
                   ? "border-blue-600 bg-blue-50/50 ring-1 ring-blue-600"
                   : "border-border bg-card hover:bg-zinc-50/80"
@@ -56,7 +55,7 @@ export default function QuestionPanel({ question, number, total, selected, hasPr
               >
                 {o.id}
               </span>
-              <span className="flex-1 leading-relaxed text-foreground sm:text-[15px]">{o.text}</span>
+              <OptionText text={o.text} />
             </label>
           );
         })}

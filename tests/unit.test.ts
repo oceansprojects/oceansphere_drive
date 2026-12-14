@@ -3,7 +3,8 @@ import { istInputToUtcISO } from "@/lib/time";
 import { effectiveStatus } from "@/lib/drive-status";
 import { rankAllDomains, rankRows } from "@/lib/leaderboard";
 import { generateDomainId } from "@/lib/domain";
-import { loadBlob, saveBlob, EXAM_BLOB_VERSION } from "@/lib/exam-storage";
+import { loadBlob, saveBlob, saveActive, loadActive, clearTestStorage, EXAM_BLOB_VERSION } from "@/lib/exam-storage";
+import { isCodeOption, splitQuestionContent, tokenizeCode } from "@/lib/code-format";
 import { submitSchema } from "@/lib/validation/exam";
 import { drivePatchSchema, driveSchema, questionCreateSchema, questionSchema, registerStudentsSchema } from "@/lib/validation/admin";
 
@@ -164,6 +165,59 @@ describe("exam blob storage", () => {
     });
     expect(loadBlob(freshId)?.v).toBe(EXAM_BLOB_VERSION);
     expect(loadBlob(freshId)?.domainId).toBe("AI_ENG");
+  });
+
+  it("isolates admin test storage from student storage and clears cleanly", () => {
+    saveActive({ attemptId: "stu-att", studentId: "s1" });
+    saveActive({ attemptId: "test-att", studentId: "admin1" }, true);
+    saveBlob({
+      v: EXAM_BLOB_VERSION, attemptId: "test-att", driveId: "d1", domainId: "DATA_ENG", domainName: "Data Engineer Intern",
+      studentId: "admin1", studentName: "admin@example.com", driveName: "Drive 1",
+      startedAt: "2026-01-01T10:00:00Z", deadline: "2027-01-01T10:00:00Z",
+      serverOffsetMs: 0, exam: { driveId: "d1", domainId: "DATA_ENG", questions: [] }, answers: { q1: "a" },
+      currentQuestionId: "q1", legendOpen: true, logs: [], pendingSubmission: null, isTest: true,
+    });
+    expect(loadBlob("test-att", true)?.answers.q1).toBe("a");
+    clearTestStorage("test-att");
+    expect(loadBlob("test-att", true)).toBeNull();
+    expect(loadActive(true)).toBeNull();
+    expect(loadActive()?.attemptId).toBe("stu-att");
+  });
+});
+
+describe("code rendering helpers", () => {
+  it("splits mixed prose and indented Python or multi-line SQL while preserving whitespace", () => {
+    const py = "What does this code print?\n\ndef rev(n):\n    s = -1 if n < 0 else 1\n    return s * int(str(abs(n))[::-1])";
+    const segs = splitQuestionContent(py);
+    expect(segs).toEqual([
+      { kind: "prose", text: "What does this code print?" },
+      { kind: "code", text: "def rev(n):\n    s = -1 if n < 0 else 1\n    return s * int(str(abs(n))[::-1])" },
+    ]);
+
+    const sql = "What completes the statement?\n\nDELETE FROM customers WHERE id IN (\n  SELECT id FROM customers\n);";
+    expect(splitQuestionContent(sql)).toEqual([
+      { kind: "prose", text: "What completes the statement?" },
+      { kind: "code", text: "DELETE FROM customers WHERE id IN (\n  SELECT id FROM customers\n);" },
+    ]);
+  });
+
+  it("detects single-line and multi-line code options without misclassifying prose", () => {
+    expect(isCodeOption("ROW_NUMBER() OVER (PARTITION BY category ORDER BY revenue DESC)")).toBe(true);
+    expect(isCodeOption("df.coalesce(10)")).toBe(true);
+    expect(isCodeOption("pd.concat")).toBe(true);
+    expect(isCodeOption("WHERE updated_at > :last_successful_watermark")).toBe(true);
+    expect(isCodeOption("def f(s):\n    return s")).toBe(true);
+    expect(isCodeOption("DELETE removes the table structure, DROP removes only rows")).toBe(false);
+    expect(isCodeOption("It only works when data is sorted")).toBe(false);
+  });
+
+  it("tokenizes Python and SQL losslessly", () => {
+    const code = "SELECT e.name FROM employees e\n  WHERE e.salary > 100 -- top\n    AND e.tag = 'ok'";
+    const tokens = tokenizeCode(code);
+    expect(tokens.map((t) => t.value).join("")).toBe(code);
+    expect(tokens.some((t) => t.type === "keyword" && t.value === "SELECT")).toBe(true);
+    expect(tokens.some((t) => t.type === "string" && t.value === "'ok'")).toBe(true);
+    expect(tokens.some((t) => t.type === "comment" && t.value === "-- top")).toBe(true);
   });
 });
 
